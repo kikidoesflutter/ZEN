@@ -50,9 +50,17 @@ class GoalProvider extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       final goalsJson = prefs.getStringList('goals') ?? [];
       
-      _goals = goalsJson
-          .map((goalString) => Goal.fromJson(json.decode(goalString)))
-          .toList();
+      // Parse entries one by one so a single unreadable record cannot hide
+      // (and later overwrite) every other goal.
+      final loaded = <Goal>[];
+      for (final goalString in goalsJson) {
+        try {
+          loaded.add(Goal.fromJson(json.decode(goalString)));
+        } catch (e) {
+          debugPrint('Skipping unreadable goal: $e');
+        }
+      }
+      _goals = loaded;
     } catch (e) {
       debugPrint('Error loading goals: $e');
     }
@@ -121,12 +129,19 @@ class GoalProvider extends ChangeNotifier {
   Future<void> updateGoalProgress(String goalId, int progress) async {
     final goalIndex = _goals.indexWhere((goal) => goal.id == goalId);
     if (goalIndex != -1) {
-      final updatedGoal = _goals[goalIndex].copyWith(
+      final current = _goals[goalIndex];
+      final completesNow = progress >= 100 && !current.isCompleted;
+      final sessions = List<DateTime>.from(current.completedSessions);
+      if (completesNow) {
+        // Record the completion so analytics can see it.
+        sessions.add(DateTime.now());
+      }
+
+      _goals[goalIndex] = current.copyWith(
         progress: progress.clamp(0, 100),
         isCompleted: progress >= 100,
+        completedSessions: sessions,
       );
-      
-      _goals[goalIndex] = updatedGoal;
       notifyListeners();
       await _saveGoals();
     }

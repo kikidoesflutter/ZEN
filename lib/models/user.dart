@@ -132,7 +132,10 @@ class Achievement {
       iconName: json['iconName'],
       pointsReward: json['pointsReward'],
       unlockedAt: DateTime.parse(json['unlockedAt']),
-      type: AchievementType.values.firstWhere((e) => e.name == json['type']),
+      type: AchievementType.values.firstWhere(
+        (e) => e.name == json['type'],
+        orElse: () => AchievementType.special,
+      ),
     );
   }
 }

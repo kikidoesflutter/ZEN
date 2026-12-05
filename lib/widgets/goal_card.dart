@@ -164,10 +164,15 @@ class GoalCard extends StatelessWidget {
       builder: (context, goalProvider, userProvider, child) {
         return InkWell(
           onTap: () async {
+            // `goal` is the state before the toggle. A goal that already has a
+            // completion on record was completed before, so un-checking and
+            // re-checking it must not hand out XP again.
+            final isFirstCompletion =
+                !goal.isCompleted && goal.completedSessions.isEmpty;
             await goalProvider.toggleGoalCompletion(goal.id);
-            
-            if (!goal.isCompleted) {
-              // Goal was just completed, add experience
+
+            if (isFirstCompletion) {
+              // Goal was just completed for the first time, add experience
               await userProvider.addExperience(50);
               await userProvider.incrementCategoryStats(goal.category.name);
               
