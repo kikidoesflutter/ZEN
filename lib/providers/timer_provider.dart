@@ -61,6 +61,9 @@ class TimerProvider extends ChangeNotifier {
 
   void startTimer() {
     if (!_isRunning) {
+      if (_remainingSeconds <= 0) {
+        _resetTimer();
+      }
       _sessionStartTime = DateTime.now();
       _isRunning = true;
       _isPaused = false;
@@ -127,7 +130,11 @@ class TimerProvider extends ChangeNotifier {
         return;
       }
     }
-    
+
+    // Leave a fresh timer ready; otherwise the next Start would see 0 seconds
+    // left and immediately "complete" again.
+    _isPaused = false;
+    _resetTimer();
     notifyListeners();
   }
 
@@ -267,24 +274,23 @@ class TimerProvider extends ChangeNotifier {
     
     for (var i = 0; i < days; i++) {
       final date = now.subtract(Duration(days: i));
-      final sessions = getSessionsForDate(date);
-      final totalDuration = sessions.fold<Duration>(
-        Duration.zero,
-        (sum, session) => sum + session.duration,
-      );
-      result[date] = totalDuration;
+      result[date] = _focusDurationOn(date);
     }
     
     return result;
   }
 
   // Get total focus time for the current day
-  Duration getTodayFocusTime() {
-    final today = DateTime.now();
-    return getSessionsForDate(today).fold<Duration>(
-      Duration.zero,
-      (sum, session) => sum + session.duration,
-    );
+  Duration getTodayFocusTime() => _focusDurationOn(DateTime.now());
+
+  // Focus time only counts work sessions, not breaks.
+  Duration _focusDurationOn(DateTime date) {
+    return getSessionsForDate(date)
+        .where((session) => session.type == TimerType.work)
+        .fold<Duration>(
+          Duration.zero,
+          (sum, session) => sum + session.duration,
+        );
   }
 
   // Clear all session history
@@ -296,8 +302,9 @@ class TimerProvider extends ChangeNotifier {
 
   // Statistics
   String get todayFocusTime {
-    final hours = _totalFocusTime ~/ 3600;
-    final minutes = (_totalFocusTime % 3600) ~/ 60;
+    final today = getTodayFocusTime();
+    final hours = today.inHours;
+    final minutes = today.inMinutes.remainder(60);
     
     if (hours > 0) {
       return '${hours}h ${minutes}m';
@@ -376,7 +383,11 @@ class FocusSession {
   }
 
   String toJson() {
-    return '{"duration":${duration.inSeconds},"date":"${date.toIso8601String()}","type":"${type.toString()}"}';
+    return jsonEncode({
+      'duration': duration.inSeconds,
+      'date': date.toIso8601String(),
+      'type': type.name,
+    });
   }
 
   factory FocusSession.fromJson(String json) {
@@ -389,8 +400,9 @@ class FocusSession {
     return FocusSession(
       duration: Duration(seconds: map['duration'] as int),
       date: DateTime.parse(map['date'] as String),
+      // Accept both the new ('work') and the legacy ('TimerType.work') form.
       type: TimerType.values.firstWhere(
-        (e) => e.toString() == map['type'],
+        (e) => e.name == map['type'] || e.toString() == map['type'],
         orElse: () => TimerType.work,
       ),
     );

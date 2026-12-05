@@ -62,29 +62,30 @@ class UserProvider extends ChangeNotifier {
   Future<void> addExperience(int points) async {
     if (_user == null) return;
 
-    final newExperience = _user!.experience + points;
-    final newTotalPoints = _user!.totalPoints + points;
-    int newLevel = _user!.level;
+    final oldLevel = _user!.level;
+    int newLevel = oldLevel;
+    int newExperience = _user!.experience + points;
 
-    // Check for level up
-    while (newExperience >= (newLevel * 100)) {
+    // Each level costs level * 100 XP; carry the remainder into the next one.
+    while (newExperience >= newLevel * 100) {
+      newExperience -= newLevel * 100;
       newLevel++;
     }
 
-    final updatedUser = _user!.copyWith(
-      experience: newExperience % (_user!.level * 100),
-      totalPoints: newTotalPoints,
+    _user = _user!.copyWith(
+      experience: newExperience,
+      totalPoints: _user!.totalPoints + points,
       level: newLevel,
     );
-
-    // Check for level up achievement
-    if (newLevel > _user!.level) {
-      await _checkAndAddAchievement(AchievementType.level, newLevel);
-    }
-
-    _user = updatedUser;
     notifyListeners();
     await _saveUser();
+
+    // Update the user first, then award achievements: awarding one rewrites
+    // `_user`, so doing it before would be overwritten by the level update.
+    // Check every level crossed so a multi-level jump can't skip a milestone.
+    for (var reached = oldLevel + 1; reached <= newLevel; reached++) {
+      await _checkAndAddAchievement(AchievementType.level, reached);
+    }
   }
 
   Future<void> updateStreak() async {
